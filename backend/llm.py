@@ -18,6 +18,14 @@ def _get_client() -> AsyncOpenAI:
     return _client
 
 
+SUPPORTED_MODELS = {
+    "gpt-4o",
+    "gpt-4o-mini",
+    "gpt-4.1",
+    "gpt-4.1-mini",
+}
+DEFAULT_MODEL = "gpt-4o"
+
 _MAX_TOKENS: dict[str, int] = {
     "court":    900,
     "standard": 1400,
@@ -56,7 +64,8 @@ def _extract_post_progress(accumulated: str) -> str | None:
 
 
 async def generate_linkedin_content(
-    description: str, brief: str, tone: str, length: str = "standard", language: str = "fr"
+    description: str, brief: str, tone: str, length: str = "standard", language: str = "fr",
+    model: str = DEFAULT_MODEL,
 ) -> dict:
     """
     Non-streaming call. Returns content + internal timing/token metadata.
@@ -69,7 +78,7 @@ async def generate_linkedin_content(
     t0 = time.perf_counter()
     try:
         response = await _get_client().chat.completions.create(
-            model="gpt-4o",
+            model=model,
             response_format={"type": "json_object"},
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
@@ -103,7 +112,8 @@ async def generate_linkedin_content(
 
 
 async def stream_linkedin_content(
-    description: str, brief: str, tone: str, length: str = "standard", language: str = "fr"
+    description: str, brief: str, tone: str, length: str = "standard", language: str = "fr",
+    model: str = DEFAULT_MODEL,
 ) -> AsyncGenerator[dict, None]:
     """
     Streaming call. Yields dicts:
@@ -116,7 +126,7 @@ async def stream_linkedin_content(
     t0 = time.perf_counter()
     try:
         stream = await _get_client().chat.completions.create(
-            model="gpt-4o",
+            model=model,
             response_format={"type": "json_object"},
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},

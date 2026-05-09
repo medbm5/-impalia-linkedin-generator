@@ -10,7 +10,7 @@ from pydantic import BaseModel, field_validator
 from dotenv import load_dotenv
 
 from cache import cache
-from llm import generate_linkedin_content, stream_linkedin_content
+from llm import generate_linkedin_content, stream_linkedin_content, SUPPORTED_MODELS, DEFAULT_MODEL
 from stats import stats
 
 load_dotenv()
@@ -31,6 +31,7 @@ class GenerateRequest(BaseModel):
     tone: Literal["professionnel", "inspirant", "conversationnel", "expert"]
     length: Literal["court", "standard", "complet"] = "standard"
     language: Literal["fr", "en"] = "fr"
+    model: str = DEFAULT_MODEL
 
     @field_validator("description")
     @classmethod
@@ -52,16 +53,23 @@ class GenerateRequest(BaseModel):
             raise ValueError("Le brief ne peut pas dépasser 500 caractères.")
         return v
 
+    @field_validator("model")
+    @classmethod
+    def validate_model(cls, v: str) -> str:
+        if v not in SUPPORTED_MODELS:
+            raise ValueError(f"Modèle non supporté. Valeurs acceptées : {', '.join(sorted(SUPPORTED_MODELS))}")
+        return v
 
-def _cache_key(description: str, brief: str, tone: str, length: str, language: str) -> str:
-    return hashlib.sha256(f"{description}|{brief}|{tone}|{length}|{language}".encode()).hexdigest()
+
+def _cache_key(description: str, brief: str, tone: str, length: str, language: str, model: str) -> str:
+    return hashlib.sha256(f"{description}|{brief}|{tone}|{length}|{language}|{model}".encode()).hexdigest()
 
 
 @app.post("/generate")
 async def generate_post(request: GenerateRequest):
     t0 = time.perf_counter()
     try:
-        key = _cache_key(request.description, request.brief, request.tone, request.length, request.language)
+        key = _cache_key(request.description, request.brief, request.tone, request.length, request.language, request.model)
 
         cached = cache.get(key)
         if cached is not None:
@@ -69,16 +77,16 @@ async def generate_post(request: GenerateRequest):
                 tone=request.tone,
                 length=request.length,
                 language=request.language,
+                model=request.model,
                 total_latency_ms=(time.perf_counter() - t0) * 1000,
                 cache_hit=True,
             )
             return {**cached, "cached": True}
 
         result = await generate_linkedin_content(
-            request.description, request.brief, request.tone, request.length, request.language
+            request.description, request.brief, request.tone, request.length, request.language, request.model
         )
 
-        # Strip internal meta before caching and returning to the client
         prompt_tokens = result.pop("_prompt_tokens", 0)
         completion_tokens = result.pop("_completion_tokens", 0)
         llm_latency_ms = result.pop("_llm_latency_ms", 0.0)
@@ -89,6 +97,7 @@ async def generate_post(request: GenerateRequest):
             tone=request.tone,
             length=request.length,
             language=request.language,
+            model=request.model,
             total_latency_ms=(time.perf_counter() - t0) * 1000,
             cache_hit=False,
             llm_latency_ms=llm_latency_ms,
@@ -105,20 +114,18 @@ async def generate_post(request: GenerateRequest):
             tone=request.tone,
             length=request.length,
             language=request.language,
+            model=request.model,
             total_latency_ms=(time.perf_counter() - t0) * 1000,
             cache_hit=False,
             error=True,
         )
-        raise HTTPException(
-            status_code=503,
-            detail="Service IA temporairement indisponible",
-        )
+        raise HTTPException(status_code=503, detail="Service IA temporairement indisponible")
 
 
 @app.post("/generate/stream")
 async def generate_post_stream(request: GenerateRequest):
     t0 = time.perf_counter()
-    key = _cache_key(request.description, request.brief, request.tone, request.length, request.language)
+    key = _cache_key(request.description, request.brief, request.tone, request.length, request.language, request.model)
 
     async def event_stream() -> AsyncGenerator[str, None]:
         try:
@@ -128,6 +135,7 @@ async def generate_post_stream(request: GenerateRequest):
                     tone=request.tone,
                     length=request.length,
                     language=request.language,
+                    model=request.model,
                     total_latency_ms=(time.perf_counter() - t0) * 1000,
                     cache_hit=True,
                 )
@@ -135,7 +143,7 @@ async def generate_post_stream(request: GenerateRequest):
                 return
 
             async for event in stream_linkedin_content(
-                request.description, request.brief, request.tone, request.length, request.language
+                request.description, request.brief, request.tone, request.length, request.language, request.model
             ):
                 if event["type"] == "done":
                     prompt_tokens = event.pop("_prompt_tokens", 0)
@@ -150,6 +158,7 @@ async def generate_post_stream(request: GenerateRequest):
                         tone=request.tone,
                         length=request.length,
                         language=request.language,
+                        model=request.model,
                         total_latency_ms=(time.perf_counter() - t0) * 1000,
                         cache_hit=False,
                         llm_latency_ms=llm_latency_ms,
@@ -165,6 +174,7 @@ async def generate_post_stream(request: GenerateRequest):
                 tone=request.tone,
                 length=request.length,
                 language=request.language,
+                model=request.model,
                 total_latency_ms=(time.perf_counter() - t0) * 1000,
                 cache_hit=False,
                 error=True,

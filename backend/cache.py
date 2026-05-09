@@ -40,7 +40,7 @@ class InMemoryCache:
             "live_entries": self.size(),
             "ttl_seconds": self._ttl,
             "algorithm": "SHA-256",
-            "key_fields": ["description", "brief", "tone", "length"],
+            "key_fields": ["description", "brief", "tone", "length", "language", "model"],
         }
 
 

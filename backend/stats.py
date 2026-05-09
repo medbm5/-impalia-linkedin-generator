@@ -2,9 +2,13 @@ import threading
 from collections import deque
 from datetime import datetime, timezone
 
-# GPT-4o public pricing as of 2025 (USD per 1 M tokens)
-_INPUT_COST_PER_1M = 2.50
-_OUTPUT_COST_PER_1M = 10.00
+# USD per 1M tokens (input, output)
+_PRICING: dict[str, tuple[float, float]] = {
+    "gpt-4o":       (2.50, 10.00),
+    "gpt-4o-mini":  (0.15,  0.60),
+    "gpt-4.1":      (2.00,  8.00),
+    "gpt-4.1-mini": (0.40,  1.60),
+}
 
 
 def _p95(values: list[float]) -> float | None:
@@ -29,12 +33,14 @@ class InMemoryStats:
 
         self.prompt_tokens: int = 0
         self.completion_tokens: int = 0
+        self.cost_input_usd: float = 0.0
+        self.cost_output_usd: float = 0.0
 
         self.by_tone: dict[str, int] = {}
         self.by_length: dict[str, int] = {}
         self.by_language: dict[str, int] = {}
+        self.by_model: dict[str, int] = {}
 
-        # Capped ring-buffers for percentile computation
         self._all_latencies: deque[float] = deque(maxlen=500)
         self._llm_latencies: deque[float] = deque(maxlen=500)
 
@@ -44,6 +50,7 @@ class InMemoryStats:
         tone: str,
         length: str,
         language: str,
+        model: str,
         total_latency_ms: float,
         cache_hit: bool,
         error: bool = False,
@@ -58,6 +65,7 @@ class InMemoryStats:
             self.by_tone[tone] = self.by_tone.get(tone, 0) + 1
             self.by_length[length] = self.by_length.get(length, 0) + 1
             self.by_language[language] = self.by_language.get(language, 0) + 1
+            self.by_model[model] = self.by_model.get(model, 0) + 1
 
             if error:
                 self.errors += 1
@@ -69,23 +77,23 @@ class InMemoryStats:
                 self._llm_latencies.append(llm_latency_ms)
                 self.prompt_tokens += prompt_tokens
                 self.completion_tokens += completion_tokens
+                input_rate, output_rate = _PRICING.get(model, (0.0, 0.0))
+                self.cost_input_usd += prompt_tokens * input_rate / 1_000_000
+                self.cost_output_usd += completion_tokens * output_rate / 1_000_000
 
     def snapshot(self) -> dict:
         with self._lock:
             n = self.total_requests
             llm = self.llm_calls
             uptime = (datetime.now(timezone.utc) - self.started_at).total_seconds()
-
             total_tokens = self.prompt_tokens + self.completion_tokens
-            cost_input = self.prompt_tokens * _INPUT_COST_PER_1M / 1_000_000
-            cost_output = self.completion_tokens * _OUTPUT_COST_PER_1M / 1_000_000
-            cost_total = cost_input + cost_output
+            cost_total = self.cost_input_usd + self.cost_output_usd
 
             return {
                 "server": {
                     "started_at": self.started_at.isoformat(),
                     "uptime_seconds": round(uptime, 1),
-                    "model": "gpt-4o",
+                    "available_models": sorted(_PRICING.keys()),
                 },
                 "requests": {
                     "total": n,
@@ -110,16 +118,17 @@ class InMemoryStats:
                     "avg_total_per_call": round(total_tokens / llm, 1) if llm else 0.0,
                 },
                 "cost_usd": {
-                    "input": round(cost_input, 6),
-                    "output": round(cost_output, 6),
+                    "input": round(self.cost_input_usd, 6),
+                    "output": round(self.cost_output_usd, 6),
                     "total": round(cost_total, 6),
                     "avg_per_generation": round(cost_total / llm, 6) if llm else 0.0,
-                    "pricing_note": f"${_INPUT_COST_PER_1M}/1M input, ${_OUTPUT_COST_PER_1M}/1M output",
+                    "pricing_note": "Tarification mixte selon le modèle utilisé",
                 },
                 "breakdown": {
                     "by_tone": dict(self.by_tone),
                     "by_length": dict(self.by_length),
                     "by_language": dict(self.by_language),
+                    "by_model": dict(self.by_model),
                 },
             }
 
