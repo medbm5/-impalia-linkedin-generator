@@ -1,5 +1,7 @@
 # LinkedIn Post Generator
 
+**Live** → [https://frontend-9oksqkjsy-medbm5s-projects.vercel.app](https://frontend-9oksqkjsy-medbm5s-projects.vercel.app)
+
 Un outil full-stack qui génère des posts LinkedIn percutants et une note d'intention éditoriale à partir d'une description d'entreprise, d'un brief et d'un ton choisi. Conçu pour les équipes marketing et les fondateurs qui souhaitent produire du contenu LinkedIn de qualité rapidement.
 
 ---
@@ -339,22 +341,42 @@ Retourne les statistiques d'utilisation depuis le démarrage du serveur.
 
 ## Déploiement
 
+### Environnement de production actuel
+
+| Service | URL |
+|---|---|
+| Frontend (Vercel) | https://frontend-9oksqkjsy-medbm5s-projects.vercel.app |
+| Backend (Render) | à déployer — voir ci-dessous |
+
+### Frontend — Vercel (déployé)
+
+Le frontend est déployé sur Vercel via le Vercel CLI :
+
+```bash
+cd project/frontend
+npm install -g vercel
+vercel --prod
+```
+
+Variables d'environnement à configurer dans **Vercel → Settings → Environment Variables** :
+
+| Variable | Valeur |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | URL publique du backend Render |
+
 ### Backend — Render
 
-1. Créer un nouveau **Web Service** sur [render.com](https://render.com)
-2. Connecter le dépôt GitHub, pointer sur le dossier `project/backend`
-3. Configurer :
+1. Pousser le dépôt sur GitHub
+2. Créer un nouveau **Web Service** sur [render.com](https://render.com)
+3. Connecter le dépôt GitHub, définir le **Root Directory** sur `backend`
+4. Configurer :
+   - **Runtime** : Python 3
    - **Build Command** : `pip install -r requirements.txt`
    - **Start Command** : `uvicorn main:app --host 0.0.0.0 --port $PORT`
-4. Ajouter la variable d'environnement `OPENAI_API_KEY` dans les settings Render
-5. (Optionnel) Ajouter `CACHE_TTL_SECONDS` selon vos besoins
-
-### Frontend — Vercel
-
-1. Importer le projet sur [vercel.com](https://vercel.com)
-2. Définir le **Root Directory** sur `project/frontend`
-3. Ajouter la variable d'environnement :
-   - `NEXT_PUBLIC_API_URL` → URL publique de votre backend Render (ex. `https://mon-api.onrender.com`)
+5. Ajouter les variables d'environnement dans **Render → Environment** :
+   - `OPENAI_API_KEY` → votre clé API OpenAI
+   - `CACHE_TTL_SECONDS` → `3600` (optionnel)
+6. Une fois déployé, copier l'URL Render et la renseigner dans la variable `NEXT_PUBLIC_API_URL` côté Vercel, puis redéployer le frontend (`vercel --prod`)
 
 ---
 
